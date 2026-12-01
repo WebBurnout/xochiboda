@@ -1399,6 +1399,8 @@ lightElement(`
   // the admin moves to another tab.
   const sentRows = state(new Map())
   const copiedLink = state(null)
+  const unsentCategory = state('')
+  const unsentSearch = state('')
 
   effect(() => {
     let connected = true
@@ -1485,8 +1487,12 @@ lightElement(`
     sentRows.set(rows)
   }
 
+  // Like the other tabs, whose filters live in their own elements, the unsent
+  // filters start over each time the tab is opened.
   function selectTab(name) {
     sentRows.set(new Map())
+    unsentCategory.set('')
+    unsentSearch.set('')
     activeTab.set(name)
   }
 
@@ -1596,9 +1602,20 @@ lightElement(`
   }
 
   function renderUnsent(unsent) {
+    const rows = unsent.filter((item) =>
+      (!unsentCategory.get() || categoryOf(item) === unsentCategory.get()) &&
+      matchesSearch(unsentSearch.get(), [item.name, ...item.invitees.map((person) => person.name)]),
+    )
+
     return html`
       <section role="tabpanel" aria-labelledby="unsent-tab">
         <h2>Not sent</h2>
+        ${filterControls({
+          categories: unsent.map(categoryOf),
+          category: unsentCategory,
+          search: unsentSearch,
+          placeholder: 'Invitation or guest name',
+        })}
         <table>
           <thead>
             <tr>
@@ -1608,7 +1625,7 @@ lightElement(`
             </tr>
           </thead>
           <tbody>
-            ${unsent.map((item) => sentRows.get().has(item.id)
+            ${rows.map((item) => sentRows.get().has(item.id)
               ? renderSentRow(item, sentRows.get().get(item.id))
               : renderUnsentRow(item))}
           </tbody>
