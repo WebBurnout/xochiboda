@@ -79,8 +79,61 @@ function eventCell(isEligible, value) {
   return value ? 'Yes (override)' : 'n/a'
 }
 
+function categoryName(value) {
+  return value?.trim() || UNCATEGORIZED
+}
+
 function categoryOf(invitation) {
-  return invitation.category?.trim() || UNCATEGORIZED
+  return categoryName(invitation.category)
+}
+
+// Case and accents are ignored so "jose" finds José.
+function searchText(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .trim()
+}
+
+function matchesSearch(query, names) {
+  const needle = searchText(query)
+  return !needle || names.some((name) => searchText(name).includes(needle))
+}
+
+// Uncategorized sorts last, as in the category rollup.
+function categoryOptions(categories) {
+  return [...new Set(categories)].sort((a, b) => {
+    if (a === UNCATEGORIZED) return 1
+    if (b === UNCATEGORIZED) return -1
+    return a.localeCompare(b)
+  })
+}
+
+// An empty category means all of them.
+function filterControls({ categories, category, search, placeholder }) {
+  return html`
+    <div class="filters">
+      <label>
+        Category
+        <select @change=${(event) => category.set(event.target.value)}>
+          <option value="" ?selected=${category.get() === ''}>All categories</option>
+          ${categoryOptions(categories).map((name) => html`
+            <option value=${name} ?selected=${category.get() === name}>${name}</option>
+          `)}
+        </select>
+      </label>
+      <label>
+        Search
+        <input
+          type="search"
+          placeholder=${placeholder}
+          .value=${search.get()}
+          @input=${(event) => search.set(event.target.value)}
+        >
+      </label>
+    </div>
+  `
 }
 
 // Counts both invitations and the people on them, because a category is a
@@ -240,6 +293,8 @@ function contactLinks(emails) {
 
 lightElement(function XochibodaInvitations() {
   const items = reactiveProperty(this, 'items', [])
+  const category = state('')
+  const search = state('')
   const element = this
 
   function editButton(item) {
@@ -347,7 +402,10 @@ lightElement(function XochibodaInvitations() {
   }
 
   return () => {
-    const invitations = items.get()
+    const invitations = items.get().filter((item) =>
+      (!category.get() || categoryOf(item) === category.get()) &&
+      matchesSearch(search.get(), [item.name, ...item.invitees.map((person) => person.name)]),
+    )
     const attending = invitations.filter((item) => item.attending === true)
     const declined = invitations.filter((item) => item.attending === false)
     const unknown = invitations.filter((item) => item.attending === null)
@@ -356,6 +414,12 @@ lightElement(function XochibodaInvitations() {
     return html`
       <section role="tabpanel" aria-labelledby="invitations-tab">
         <h2>Invitations</h2>
+        ${filterControls({
+          categories: items.get().map(categoryOf),
+          category,
+          search,
+          placeholder: 'Invitation or guest name',
+        })}
 
         <h3>Attending — ${attending.length}</h3>
         ${render(attending)}
@@ -372,6 +436,8 @@ lightElement(function XochibodaInvitations() {
 
 lightElement(function XochibodaInvitees() {
   const items = reactiveProperty(this, 'items', [])
+  const category = state('')
+  const search = state('')
 
   function renderTable(people) {
     return html`
@@ -424,12 +490,25 @@ lightElement(function XochibodaInvitees() {
     `
   }
 
-  return () => html`
-    <section role="tabpanel" aria-labelledby="invitees-tab">
-      <h2>Invitees</h2>
-      ${isNarrow.get() ? renderCards(items.get()) : renderTable(items.get())}
-    </section>
-  `
+  return () => {
+    const people = items.get().filter((person) =>
+      (!category.get() || categoryName(person.invitation_category) === category.get()) &&
+      matchesSearch(search.get(), [person.name, person.invitation_name]),
+    )
+
+    return html`
+      <section role="tabpanel" aria-labelledby="invitees-tab">
+        <h2>Invitees — ${people.length}</h2>
+        ${filterControls({
+          categories: items.get().map((person) => categoryName(person.invitation_category)),
+          category,
+          search,
+          placeholder: 'Guest or invitation name',
+        })}
+        ${isNarrow.get() ? renderCards(people) : renderTable(people)}
+      </section>
+    `
+  }
 })
 
 lightElement(function XochibodaInvitationEditor() {
@@ -907,6 +986,7 @@ lightElement(`
 
   :scope button:focus-visible,
   :scope input:focus-visible,
+  :scope select:focus-visible,
   :scope textarea:focus-visible,
   :scope summary:focus-visible,
   :scope a:focus-visible {
@@ -1024,6 +1104,52 @@ lightElement(`
   :scope td > div button {
     min-height: 0;
     padding: 0.3rem 0.6rem;
+  }
+
+  /* A just-sent row in the unsent list: first a status line, then one big
+     button across the whole row to undo it. */
+  :scope td.sent {
+    padding-inline: 0;
+  }
+
+  :scope td.sent > p,
+  :scope td.sent > button {
+    display: block;
+    width: 100%;
+    min-height: 3rem;
+    margin: 0;
+    padding: 0.75rem 1rem;
+    border-radius: 0.4rem;
+    text-align: center;
+  }
+
+  :scope td.sent > p {
+    border: 1px dashed var(--line);
+    color: var(--muted);
+    font-weight: 650;
+  }
+
+  :scope td.sent > button {
+    border-color: var(--line);
+    background: var(--wash);
+    color: var(--ink);
+  }
+
+  :scope td.sent > button:hover {
+    border-color: var(--accent);
+    background: var(--wash);
+    color: var(--accent);
+  }
+
+  :scope .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-block-end: 1.5rem;
+  }
+
+  :scope .filters label {
+    flex: 0 1 18rem;
   }
 
   :scope td ul {
@@ -1174,6 +1300,7 @@ lightElement(`
   }
 
   :scope input,
+  :scope select,
   :scope textarea {
     width: 100%;
     padding: 0.65rem 0.75rem;
@@ -1267,7 +1394,10 @@ lightElement(`
   const activeTab = state(null)
   const error = state('')
   const notice = state('')
-  const markingSent = state(null)
+  // Invitation id to 'marking', 'sent', or 'undoing'. These rows stay in the
+  // unsent list after they are sent, so the mark can be undone in place, until
+  // the admin moves to another tab.
+  const sentRows = state(new Map())
   const copiedLink = state(null)
 
   effect(() => {
@@ -1348,10 +1478,22 @@ lightElement(`
       : `Saved ${event.detail.name}.`)
   }
 
+  function setSentRow(id, status) {
+    const rows = new Map(sentRows.get())
+    if (status) rows.set(id, status)
+    else rows.delete(id)
+    sentRows.set(rows)
+  }
+
+  function selectTab(name) {
+    sentRows.set(new Map())
+    activeTab.set(name)
+  }
+
   async function markSent(invitation) {
     error.set('')
     notice.set('')
-    markingSent.set(invitation.id)
+    setSentRow(invitation.id, 'marking')
 
     try {
       const { error: sentError } = await supabase.rpc('admin_mark_invitation_sent', {
@@ -1359,11 +1501,28 @@ lightElement(`
       })
       if (sentError) throw sentError
       await loadDashboard()
-      notice.set(`Marked ${invitation.name} as sent.`)
+      setSentRow(invitation.id, 'sent')
     } catch (sentError) {
+      setSentRow(invitation.id, null)
       error.set(sentError.message || 'Unable to mark the invitation as sent.')
-    } finally {
-      markingSent.set(null)
+    }
+  }
+
+  async function undoSent(invitation) {
+    error.set('')
+    notice.set('')
+    setSentRow(invitation.id, 'undoing')
+
+    try {
+      const { error: unsentError } = await supabase.rpc('admin_mark_invitation_unsent', {
+        p_invitation_id: invitation.id,
+      })
+      if (unsentError) throw unsentError
+      await loadDashboard()
+      setSentRow(invitation.id, null)
+    } catch (unsentError) {
+      setSentRow(invitation.id, 'sent')
+      error.set(unsentError.message || 'Unable to undo marking the invitation as sent.')
     }
   }
 
@@ -1396,6 +1555,46 @@ lightElement(`
     }
   }
 
+  function renderUnsentRow(item) {
+    return html`
+      <tr>
+        <th scope="row">${item.name}</th>
+        <td>${item.category || '—'}</td>
+        <td>
+          <div>
+            <button type="button" @click=${() => copyLink(item)}>
+              ${copiedLink.get() === item.id ? 'Copied' : 'Copy link'}
+            </button>
+            <button type="button" @click=${() => markSent(item)}>Mark as sent</button>
+            <button type="button" @click=${() => openEditor(item)}>Edit</button>
+          </div>
+        </td>
+      </tr>
+    `
+  }
+
+  function renderSentRow(item, status) {
+    return html`
+      <tr>
+        <td class="sent" colspan="3">
+          ${status === 'sent'
+            ? html`
+                <button type="button" @click=${() => undoSent(item)}>
+                  Marked ${item.name} as sent — Undo
+                </button>
+              `
+            : html`
+                <p role="status">
+                  ${status === 'marking'
+                    ? `Marking ${item.name} as sent…`
+                    : `Undoing ${item.name}…`}
+                </p>
+              `}
+        </td>
+      </tr>
+    `
+  }
+
   function renderUnsent(unsent) {
     return html`
       <section role="tabpanel" aria-labelledby="unsent-tab">
@@ -1409,27 +1608,9 @@ lightElement(`
             </tr>
           </thead>
           <tbody>
-            ${unsent.map((item) => html`
-              <tr>
-                <th scope="row">${item.name}</th>
-                <td>${item.category || '—'}</td>
-                <td>
-                  <div>
-                    <button type="button" @click=${() => copyLink(item)}>
-                      ${copiedLink.get() === item.id ? 'Copied' : 'Copy link'}
-                    </button>
-                    <button
-                      type="button"
-                      ?disabled=${markingSent.get() !== null}
-                      @click=${() => markSent(item)}
-                    >
-                      ${markingSent.get() === item.id ? 'Saving…' : 'Mark as sent'}
-                    </button>
-                    <button type="button" @click=${() => openEditor(item)}>Edit</button>
-                  </div>
-                </td>
-              </tr>
-            `)}
+            ${unsent.map((item) => sentRows.get().has(item.id)
+              ? renderSentRow(item, sentRows.get().get(item.id))
+              : renderUnsentRow(item))}
           </tbody>
         </table>
       </section>
@@ -1466,9 +1647,13 @@ lightElement(`
       (person.is_vegetarian || person.diet_notes?.trim()),
     ) ?? []
     const kids = data?.invitees.filter((person) => person.is_kid) ?? []
-    const unsent = data?.invitations.filter((item) => !item.sent_at) ?? []
+    const unsentCount = data?.invitations.filter((item) => !item.sent_at).length ?? 0
+    const unsent = data?.invitations.filter((item) =>
+      !item.sent_at || sentRows.get().has(item.id),
+    ) ?? []
     // The unsent tab leads while there is anything left to send, and drops out
-    // once everything is sent, even if it was the selected tab.
+    // once everything is sent, even if it was the selected tab. Rows waiting
+    // on undo keep it open.
     const tab = activeTab.get() === 'unsent' && !unsent.length
       ? 'invitations'
       : activeTab.get() ?? (unsent.length ? 'unsent' : 'invitations')
@@ -1705,9 +1890,9 @@ lightElement(`
                         type="button"
                         role="tab"
                         aria-selected=${tab === 'unsent' ? 'true' : 'false'}
-                        @click=${() => activeTab.set('unsent')}
+                        @click=${() => selectTab('unsent')}
                       >
-                        Not sent — ${unsent.length}
+                        Not sent — ${unsentCount}
                       </button>
                     `
                   : ''}
@@ -1716,7 +1901,7 @@ lightElement(`
                   type="button"
                   role="tab"
                   aria-selected=${tab === 'invitations' ? 'true' : 'false'}
-                  @click=${() => activeTab.set('invitations')}
+                  @click=${() => selectTab('invitations')}
                 >
                   Invitations
                 </button>
@@ -1725,7 +1910,7 @@ lightElement(`
                   type="button"
                   role="tab"
                   aria-selected=${tab === 'invitees' ? 'true' : 'false'}
-                  @click=${() => activeTab.set('invitees')}
+                  @click=${() => selectTab('invitees')}
                 >
                   Invitees
                 </button>

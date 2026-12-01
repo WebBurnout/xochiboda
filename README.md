@@ -141,11 +141,10 @@ Then open `https://localhost:8443`. The server disables browser caching during d
 
 ## Database
 
-Supabase migrations are tracked in `supabase/migrations/`. While the seed list is
-still being finalized there is a single migration,
-`20260827182251_create_schema.sql`, holding the whole data model: both tables and
-the four RPC functions. Reading that one file is the fastest way to see the
-current schema.
+Supabase migrations are tracked in `supabase/migrations/`.
+`20260827182251_create_schema.sql` holds the original data model: both tables and
+the RPC functions. Later migrations build on it, as described in
+[Changing the schema](#changing-the-schema).
 
 Start the local Supabase containers and apply the migrations locally:
 
